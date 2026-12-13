@@ -5,7 +5,7 @@ import {
   collectLimitPools,
   displayLimitWindows,
 } from "@t3tools/shared/usageLimits";
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -15,6 +15,7 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
+import { ANTIGRAVITY_ICON_DATA_URL } from "../Icons";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
@@ -46,8 +47,17 @@ interface Group {
   /** Tells apart quotas of one harness, such as Antigravity's Gemini and Claude/GPT pools. */
   readonly tag: string | null;
   readonly color: string;
+  /** Set when another harness's color marks these windows, such as Claude models run through Antigravity. */
+  readonly tinted: boolean;
   /** Windows from the shortest to the longest: the 5-hour session, then weekly or monthly. */
   readonly windows: readonly LimitPoolWindow[];
+}
+
+/** Antigravity runs Anthropic's models too, so that pool wears Claude's color. */
+function tintedAs(driver: ProviderDriverKind, family: string): ProviderDriverKind {
+  return driver === "antigravity" && family.startsWith("Claude")
+    ? ProviderDriverKind.make("claudeAgent")
+    : driver;
 }
 
 const KIND_ORDER = { session: 0, weekly: 1, monthly: 2, other: 3 } as const;
@@ -83,7 +93,8 @@ export function SidebarUsageLimits() {
         driver: pool.driver,
         provider: providerClients.get(pool.driver)?.label ?? String(pool.driver),
         tag: family ? family.replace(/ models?$/i, "") : null,
-        color: barColor(pool.driver),
+        color: barColor(tintedAs(pool.driver, family)),
+        tinted: tintedAs(pool.driver, family) !== pool.driver,
         windows: [...windows].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]).slice(0, 2),
       }));
     },
@@ -129,8 +140,7 @@ export function SidebarUsageLimits() {
           </MenuPopup>
         </Menu>
       </div>
-      {shown.map((group, index) => {
-        const continued = shown[index - 1]?.driver === group.driver;
+      {shown.map((group) => {
         return (
           <Link
             key={group.id}
@@ -139,17 +149,25 @@ export function SidebarUsageLimits() {
               group.tag ? `${group.provider} · ${group.tag}` : group.provider,
               ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
             ].join("\n")}
-            className={cn(
-              "flex gap-1 rounded-sm px-2 py-1 hover:bg-muted/50",
-              !continued && "border-t",
-            )}
+            className="flex gap-1 rounded-sm border-t px-2 py-1 hover:bg-muted/50"
           >
             <span
               className="flex shrink-0 flex-col items-center"
               style={{ width: "1.5rem" }}
               aria-hidden
             >
-              {continued ? null : (
+              {group.tinted ? (
+                <span
+                  className="size-4"
+                  style={{
+                    backgroundColor: group.color,
+                    maskImage: `url(${ANTIGRAVITY_ICON_DATA_URL})`,
+                    maskSize: "contain",
+                    maskRepeat: "no-repeat",
+                    maskPosition: "center",
+                  }}
+                />
+              ) : (
                 <ProviderInstanceIcon
                   driverKind={group.driver}
                   displayName={group.provider}
