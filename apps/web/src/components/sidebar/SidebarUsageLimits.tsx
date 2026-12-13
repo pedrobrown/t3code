@@ -292,7 +292,7 @@ function UsageRows({
   );
 }
 
-/** The soonest banked reset as a chip over the circle's bottom edge; amber when it lapses soon. */
+/** The soonest banked reset as a chip over the circle's lower-right edge, taking no layout space; amber when it lapses soon. */
 function BankedChip({ group, now }: { readonly group: Group; readonly now: number }) {
   const banked = bankedOf(group, now);
   if (banked.count === 0) return null;
@@ -300,7 +300,7 @@ function BankedChip({ group, now }: { readonly group: Group; readonly now: numbe
     <span
       aria-hidden
       className={cn(
-        "absolute -bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-background px-1 text-3xs leading-3.5 whitespace-nowrap tabular-nums",
+        "absolute -right-1.5 bottom-0 z-10 flex items-center gap-0.5 rounded-full border bg-background px-1 text-3xs leading-3.5 whitespace-nowrap tabular-nums",
         banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
       )}
     >
@@ -375,12 +375,7 @@ function UsageCircle({
         <BankedChip group={group} now={now} />
       </span>
       {showTimes ? (
-        <span
-          className={cn(
-            "flex items-center gap-1 text-3xs leading-3 tabular-nums",
-            bankedOf(group, now).count > 0 ? "mt-2.5" : "mt-0.5",
-          )}
-        >
+        <span className="mt-0.5 flex items-center gap-1 text-3xs leading-3 tabular-nums">
           {group.windows.map((window, index) => {
             const next = nextReset(window, now);
             return (
@@ -399,8 +394,6 @@ function UsageCircle({
             );
           })}
         </span>
-      ) : bankedOf(group, now).count > 0 ? (
-        <span className="mt-2.5" />
       ) : null}
     </GroupLink>
   );
