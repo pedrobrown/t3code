@@ -15,7 +15,6 @@ import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
-import { ANTIGRAVITY_ICON_DATA_URL } from "../Icons";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
@@ -156,18 +155,10 @@ export function SidebarUsageLimits() {
               style={{ width: "1.5rem" }}
               aria-hidden
             >
-              {group.tinted ? (
-                <span
-                  className="size-4"
-                  style={{
-                    backgroundColor: group.color,
-                    maskImage: `url(${ANTIGRAVITY_ICON_DATA_URL})`,
-                    maskSize: "contain",
-                    maskRepeat: "no-repeat",
-                    maskPosition: "center",
-                  }}
-                />
-              ) : (
+              <span
+                className="inline-flex"
+                style={group.tinted ? { filter: "hue-rotate(160deg) saturate(0.9)" } : undefined}
+              >
                 <ProviderInstanceIcon
                   driverKind={group.driver}
                   displayName={group.provider}
@@ -175,7 +166,7 @@ export function SidebarUsageLimits() {
                   className="size-4"
                   iconClassName="size-3.5"
                 />
-              )}
+              </span>
             </span>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               {group.windows.map((window) => {
