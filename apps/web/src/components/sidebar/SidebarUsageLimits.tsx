@@ -1,21 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
+import { ProviderDriverKind } from "@t3tools/contracts";
 import {
+  type LimitAccount,
   type LimitPoolWindow,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
 } from "@t3tools/shared/usageLimits";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
-import { useId } from "react";
-import { SlidersHorizontalIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { SlidersHorizontalIcon, TicketIcon } from "lucide-react";
+import { type ReactNode, useId } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { Button } from "../ui/button";
@@ -28,32 +32,22 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "../ui/menu";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { barColor } from "../usage/UsageLimits";
+import {
+  bankedResets,
+  familyOf,
+  nextReset,
+  shortDuration,
+  toneClass,
+} from "./SidebarUsageLimits.logic";
 
 const STORAGE_KEY = "t3code:sidebar-usage-limits";
+const VIEW_STORAGE_KEY = "t3code:sidebar-usage-limits-view";
+const TIMES_STORAGE_KEY = "t3code:sidebar-usage-limits-times";
 const Selection = Schema.Array(Schema.String);
 const NONE: ReadonlyArray<string> = [];
-const VIEW_STORAGE_KEY = "t3code:sidebar-usage-limits-view";
 const View = Schema.Literals(["rows", "rings"]);
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-/** Compact time until reset: "4d 8h", "4h 54m" or "28m"; tight drops the spaces and the minute unit. */
-function shortDuration(ms: number, tight = false): string {
-  const days = Math.floor(ms / DAY);
-  const hours = Math.floor((ms % DAY) / HOUR);
-  const minutes = Math.floor((ms % HOUR) / MINUTE);
-  if (tight) {
-    if (days > 0) return `${days}d${hours}h`;
-    if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}`;
-    return `${minutes}m`;
-  }
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
-}
 
 interface Group {
   readonly id: string;
@@ -66,6 +60,7 @@ interface Group {
   readonly tinted: boolean;
   /** Windows from the shortest to the longest: the 5-hour session, then weekly or monthly. */
   readonly windows: readonly LimitPoolWindow[];
+  readonly accounts: readonly LimitAccount[];
 }
 
 /** Antigravity runs Anthropic's models too, so that pool wears Claude's color. */
@@ -77,22 +72,8 @@ function tintedAs(driver: ProviderDriverKind, family: string): ProviderDriverKin
 
 const KIND_ORDER = { session: 0, weekly: 1, monthly: 2, other: 3 } as const;
 
-function familyOf(label: string): string | null {
-  const [family, rest] = label.split(" · ");
-  return rest && family ? family : null;
-}
-
-function toTone(left: number): string {
-  if (left <= 10) return "text-error-foreground";
-  if (left <= 20) return "text-warning-foreground";
-  return "text-foreground";
-}
-
-function nextReset(window: LimitPoolWindow, now: number): number | undefined {
-  return window.resets
-    .map((reset) => reset.at)
-    .filter((at) => at > now)
-    .sort((a, b) => a - b)[0];
+function groupName(group: Group) {
+  return group.tag ? `${group.provider} · ${group.tag}` : group.provider;
 }
 
 function iconFilter(group: Group): string {
@@ -100,21 +81,235 @@ function iconFilter(group: Group): string {
   return group.tinted ? `hue-rotate(160deg) saturate(0.9) ${halo}` : halo;
 }
 
+function useWindowLabel() {
+  const gt = useGT();
+  return (window: LimitPoolWindow) =>
+    window.kind === "session"
+      ? gt({ context: "abbreviation of the 5-hour usage limit" })`5h`
+      : window.kind === "weekly"
+        ? gt({ context: "abbreviation of the weekly usage limit" })`wk`
+        : gt({ context: "abbreviation of the monthly usage limit" })`mo`;
+}
+
+function bankedOf(group: Group, now: number) {
+  return bankedResets(
+    group.accounts.map((account) => account.limits.resetCredits),
+    now,
+  );
+}
+
+function BankedBadge({ group, now }: { readonly group: Group; readonly now: number }) {
+  const banked = bankedOf(group, now);
+  if (banked.count === 0) return null;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "inline-flex items-center gap-px text-3xs leading-none tabular-nums",
+        banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
+      )}
+    >
+      <TicketIcon className="size-2.5" />
+      {banked.count}
+    </span>
+  );
+}
+
+/** What the hover card shows: plan, each window with its reset, and banked reset credits. */
+function GroupDetails({ group, now }: { readonly group: Group; readonly now: number }) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const plans = [...new Set(group.accounts.flatMap((account) => account.plan ?? []))];
+  const credits = group.accounts.flatMap((account) =>
+    account.redeem && account.limits.resetCredits && account.limits.resetCredits.availableCount > 0
+      ? resetCreditChoices(account.limits.resetCredits, account.redeem.input, now, true, m).map(
+          (choice) => `${account.displayName ?? account.email ?? ""} ${choice.summary}`.trim(),
+        )
+      : [],
+  );
+  return (
+    <div className="flex w-56 flex-col gap-2 p-3 text-xs">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-medium text-foreground">{groupName(group)}</span>
+        {plans.length > 0 ? (
+          <span className="truncate text-muted-foreground">{plans.join(", ")}</span>
+        ) : null}
+      </div>
+      {group.windows.map((window) => {
+        const next = nextReset(window, now);
+        const resetsAt = next?.member.window.resetsAt;
+        return (
+          <div key={`${window.kind}:${window.id}`} className="flex flex-col gap-1">
+            <div className="flex justify-between gap-2">
+              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className={cn("font-medium tabular-nums", toneClass(window.remainingPercent))}>
+                {gt`${{ left: window.remainingPercent }}% left`}
+              </span>
+            </div>
+            <span className="relative h-[3px] rounded-full bg-muted">
+              <span
+                className="absolute inset-y-0 left-0 rounded-full"
+                style={{ width: `${window.remainingPercent}%`, backgroundColor: group.color }}
+              />
+              {window.paceRemainingPercent !== null ? (
+                <span
+                  aria-hidden
+                  className="absolute -top-0.5 h-[7px] w-px bg-foreground"
+                  style={{ left: `${window.paceRemainingPercent}%` }}
+                />
+              ) : null}
+            </span>
+            {next && resetsAt ? (
+              <span className="text-muted-foreground">
+                {gt`Resets in ${{ duration: formatDuration(next.at - now, m) }} · ${{ time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m) }}`}
+              </span>
+            ) : null}
+          </div>
+        );
+      })}
+      {credits.map((summary) => (
+        <span key={summary} className="flex items-center gap-1 text-muted-foreground">
+          <TicketIcon className="size-3 shrink-0" aria-hidden />
+          {summary}
+        </span>
+      ))}
+      <Button size="xs" variant="outline" render={<Link to="/usage" />}>
+        {gt`Open usage`}
+      </Button>
+    </div>
+  );
+}
+
+function GroupLink({
+  group,
+  now,
+  className,
+  style,
+  children,
+}: {
+  readonly group: Group;
+  readonly now: number;
+  readonly className: string;
+  readonly style?: React.CSSProperties;
+  readonly children: ReactNode;
+}) {
+  const label = [
+    groupName(group),
+    ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
+  ].join(", ");
+  return (
+    <PreviewCard>
+      <PreviewCardTrigger
+        render={<Link to="/usage" aria-label={label} className={className} style={style} />}
+      >
+        {children}
+      </PreviewCardTrigger>
+      <PreviewCardPopup side="right" align="end" sideOffset={12}>
+        <GroupDetails group={group} now={now} />
+      </PreviewCardPopup>
+    </PreviewCard>
+  );
+}
+
+function GroupIcon({ group }: { readonly group: Group }) {
+  return (
+    <span className="inline-flex" style={{ filter: iconFilter(group) }} aria-hidden>
+      <ProviderInstanceIcon
+        driverKind={group.driver}
+        displayName={group.provider}
+        indicatorBackground="var(--background)"
+        className="size-4"
+        iconClassName="size-3.5"
+      />
+    </span>
+  );
+}
+
+function UsageRows({
+  group,
+  now,
+  showTimes,
+}: {
+  readonly group: Group;
+  readonly now: number;
+  readonly showTimes: boolean;
+}) {
+  const windowLabel = useWindowLabel();
+  return (
+    <GroupLink
+      group={group}
+      now={now}
+      className="flex gap-1 rounded-sm border-t px-2 py-1 hover:bg-muted/50"
+    >
+      <span
+        className="flex shrink-0 flex-col items-center justify-center gap-0.5"
+        style={{ width: "1.5rem" }}
+      >
+        <GroupIcon group={group} />
+        <BankedBadge group={group} now={now} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        {group.windows.map((window) => {
+          const next = nextReset(window, now);
+          return (
+            <span
+              key={`${window.kind}:${window.id}`}
+              className="grid items-center gap-1.5 tabular-nums"
+              style={{
+                gridTemplateColumns: showTimes
+                  ? "1.25rem minmax(0,1fr) 2rem 2.75rem"
+                  : "1.25rem minmax(0,1fr) 2rem",
+              }}
+            >
+              <span className="text-muted-foreground">{windowLabel(window)}</span>
+              <span className="relative h-[3px] rounded-full bg-muted">
+                <span
+                  className="absolute inset-y-0 left-0 rounded-full"
+                  style={{ width: `${window.remainingPercent}%`, backgroundColor: group.color }}
+                />
+                {window.paceRemainingPercent !== null ? (
+                  <span
+                    aria-hidden
+                    className="absolute -top-0.5 h-[7px] w-px bg-foreground"
+                    style={{ left: `${window.paceRemainingPercent}%` }}
+                  />
+                ) : null}
+              </span>
+              <span className={cn("text-end font-medium", toneClass(window.remainingPercent))}>
+                {window.remainingPercent}%
+              </span>
+              {showTimes ? (
+                <span className="text-end text-muted-foreground">
+                  {next ? shortDuration(next.at - now) : ""}
+                </span>
+              ) : null}
+            </span>
+          );
+        })}
+      </span>
+    </GroupLink>
+  );
+}
+
 /** The 5-hour window drains the border and the weekly one drains the disc behind the icon. */
-function UsageCircle({ group, now }: { readonly group: Group; readonly now: number }) {
+function UsageCircle({
+  group,
+  now,
+  showTimes,
+}: {
+  readonly group: Group;
+  readonly now: number;
+  readonly showTimes: boolean;
+}) {
   const id = useId();
-  const [first, second] = group.windows;
-  const ring = first;
-  const disc = second;
+  const [ring, disc] = group.windows;
   if (!ring) return null;
   const level = disc ? 8 + (1 - disc.remainingPercent / 100) * 28 : null;
   return (
-    <Link
-      to="/usage"
-      title={[
-        group.tag ? `${group.provider} · ${group.tag}` : group.provider,
-        ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
-      ].join("\n")}
+    <GroupLink
+      group={group}
+      now={now}
       className="flex min-w-0 flex-col items-center rounded-sm py-0.5 hover:bg-muted/50"
       style={{ width: "25%" }}
     >
@@ -155,42 +350,37 @@ function UsageCircle({ group, now }: { readonly group: Group; readonly now: numb
             </>
           ) : null}
         </svg>
-        <span
-          className="absolute inset-0 flex items-center justify-center"
-          style={{ filter: iconFilter(group) }}
-          aria-hidden
-        >
-          <ProviderInstanceIcon
-            driverKind={group.driver}
-            displayName={group.provider}
-            indicatorBackground="var(--background)"
-            className="size-4"
-            iconClassName="size-3.5"
-          />
+        <span className="absolute inset-0 flex items-center justify-center">
+          <GroupIcon group={group} />
+        </span>
+        <span className="absolute -top-0.5 -right-1">
+          <BankedBadge group={group} now={now} />
         </span>
       </span>
-      <span className="mt-0.5 flex flex-col items-center tabular-nums text-3xs leading-3">
-        {group.windows.map((window) => {
-          const next = nextReset(window, now);
-          return (
-            <span
-              key={`${window.kind}:${window.id}`}
-              className={
-                window.remainingPercent <= 20
-                  ? toTone(window.remainingPercent)
-                  : "text-muted-foreground"
-              }
-            >
-              {next === undefined ? "–" : shortDuration(next - now, true)}
-            </span>
-          );
-        })}
-      </span>
-    </Link>
+      {showTimes ? (
+        <span className="mt-0.5 flex flex-col items-center text-3xs leading-3 tabular-nums">
+          {group.windows.map((window) => {
+            const next = nextReset(window, now);
+            return (
+              <span
+                key={`${window.kind}:${window.id}`}
+                className={
+                  window.remainingPercent <= 20
+                    ? toneClass(window.remainingPercent)
+                    : "text-muted-foreground"
+                }
+              >
+                {next ? shortDuration(next.at - now, true) : "–"}
+              </span>
+            );
+          })}
+        </span>
+      ) : null}
+    </GroupLink>
   );
 }
 
-/** Dense usage limits for the harnesses the user picked: an icon, then a 5-hour and a weekly line. */
+/** Usage limits for the harnesses the user picked, as dense rows or as circles. */
 export function SidebarUsageLimits() {
   const gt = useGT();
   const nowMinute = useNowMinute();
@@ -198,6 +388,7 @@ export function SidebarUsageLimits() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [selected, setSelected] = useLocalStorage(STORAGE_KEY, NONE, Selection);
   const [view, setView] = useLocalStorage(VIEW_STORAGE_KEY, "rows", View);
+  const [showTimes, setShowTimes] = useLocalStorage(TIMES_STORAGE_KEY, true, Schema.Boolean);
 
   const groups: Group[] = collectLimitPools(collectLimitAccounts(presentations), now).flatMap(
     (pool) => {
@@ -214,6 +405,13 @@ export function SidebarUsageLimits() {
         color: barColor(tintedAs(pool.driver, family)),
         tinted: tintedAs(pool.driver, family) !== pool.driver,
         windows: [...windows].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]).slice(0, 2),
+        accounts: [
+          ...new Map(
+            windows.flatMap((window) =>
+              window.members.map(({ account }) => [account.key, account]),
+            ),
+          ).values(),
+        ],
       }));
     },
   );
@@ -253,6 +451,9 @@ export function SidebarUsageLimits() {
               <MenuRadioItem value="rows">{gt`Rows`}</MenuRadioItem>
               <MenuRadioItem value="rings">{gt`Circles`}</MenuRadioItem>
             </MenuRadioGroup>
+            <MenuCheckboxItem checked={showTimes} onCheckedChange={setShowTimes}>
+              {gt`Reset times`}
+            </MenuCheckboxItem>
             <MenuSeparator />
             {groups.map((group) => (
               <MenuCheckboxItem
@@ -260,7 +461,7 @@ export function SidebarUsageLimits() {
                 checked={isSelected(group)}
                 onCheckedChange={(checked) => toggle(group, checked)}
               >
-                {group.tag ? `${group.provider} · ${group.tag}` : group.provider}
+                {groupName(group)}
               </MenuCheckboxItem>
             ))}
           </MenuPopup>
@@ -269,83 +470,14 @@ export function SidebarUsageLimits() {
       {view === "rings" ? (
         <div className="flex flex-wrap gap-y-1 border-t px-1 pt-1">
           {shown.map((group) => (
-            <UsageCircle key={group.id} group={group} now={now} />
+            <UsageCircle key={group.id} group={group} now={now} showTimes={showTimes} />
           ))}
         </div>
-      ) : null}
-      {(view === "rows" ? shown : []).map((group) => {
-        return (
-          <Link
-            key={group.id}
-            to="/usage"
-            title={[
-              group.tag ? `${group.provider} · ${group.tag}` : group.provider,
-              ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
-            ].join("\n")}
-            className="flex gap-1 rounded-sm border-t px-2 py-1 hover:bg-muted/50"
-          >
-            <span
-              className="flex shrink-0 flex-col items-center justify-center"
-              style={{ width: "1.5rem" }}
-              aria-hidden
-            >
-              <span
-                className="inline-flex"
-                style={group.tinted ? { filter: "hue-rotate(160deg) saturate(0.9)" } : undefined}
-              >
-                <ProviderInstanceIcon
-                  driverKind={group.driver}
-                  displayName={group.provider}
-                  indicatorBackground="var(--background)"
-                  className="size-4"
-                  iconClassName="size-3.5"
-                />
-              </span>
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {group.windows.map((window) => {
-                const next = window.resets
-                  .map((reset) => reset.at)
-                  .filter((at) => at > now)
-                  .sort((a, b) => a - b)[0];
-                const label =
-                  window.kind === "session" ? "5h" : window.kind === "weekly" ? gt`wk` : gt`mo`;
-                return (
-                  <span
-                    key={`${window.kind}:${window.id}`}
-                    className="grid items-center gap-1.5 tabular-nums"
-                    style={{ gridTemplateColumns: "1.25rem minmax(0,1fr) 2rem 2.75rem" }}
-                  >
-                    <span className="text-muted-foreground">{label}</span>
-                    <span className="relative h-[3px] rounded-full bg-muted">
-                      <span
-                        className="absolute inset-y-0 left-0 rounded-full"
-                        style={{
-                          width: `${window.remainingPercent}%`,
-                          backgroundColor: group.color,
-                        }}
-                      />
-                      {window.paceRemainingPercent !== null ? (
-                        <span
-                          aria-hidden
-                          className="absolute -top-0.5 h-[7px] w-px bg-foreground"
-                          style={{ left: `${window.paceRemainingPercent}%` }}
-                        />
-                      ) : null}
-                    </span>
-                    <span className={cn("text-end font-medium", toTone(window.remainingPercent))}>
-                      {window.remainingPercent}%
-                    </span>
-                    <span className="text-end text-muted-foreground">
-                      {next === undefined ? "" : shortDuration(next - now)}
-                    </span>
-                  </span>
-                );
-              })}
-            </span>
-          </Link>
-        );
-      })}
+      ) : (
+        shown.map((group) => (
+          <UsageRows key={group.id} group={group} now={now} showTimes={showTimes} />
+        ))
+      )}
     </div>
   );
 }

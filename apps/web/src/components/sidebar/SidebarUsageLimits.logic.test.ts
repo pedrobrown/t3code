@@ -1,0 +1,92 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  bankedResets,
+  familyOf,
+  nextReset,
+  shortDuration,
+  toneClass,
+} from "./SidebarUsageLimits.logic";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+describe("shortDuration", () => {
+  it("spells days, hours and minutes", () => {
+    expect(shortDuration(4 * DAY + 8 * HOUR + 5 * MINUTE)).toBe("4d 8h");
+    expect(shortDuration(4 * HOUR + 54 * MINUTE)).toBe("4h 54m");
+    expect(shortDuration(28 * MINUTE)).toBe("28m");
+  });
+
+  it("packs tightly and keeps two-digit minutes after hours", () => {
+    expect(shortDuration(4 * DAY + 8 * HOUR, true)).toBe("4d8h");
+    expect(shortDuration(4 * HOUR + 5 * MINUTE, true)).toBe("4h05");
+    expect(shortDuration(28 * MINUTE, true)).toBe("28m");
+  });
+});
+
+describe("familyOf", () => {
+  it("reads the family before the separator", () => {
+    expect(familyOf("Gemini Models · 5-hour")).toBe("Gemini Models");
+    expect(familyOf("Weekly")).toBeNull();
+  });
+});
+
+describe("toneClass", () => {
+  it("warns at 20% and errors at 10%", () => {
+    expect(toneClass(50)).toBe("text-foreground");
+    expect(toneClass(20)).toBe("text-warning-foreground");
+    expect(toneClass(10)).toBe("text-error-foreground");
+  });
+});
+
+describe("nextReset", () => {
+  it("picks the soonest reset still ahead", () => {
+    const reset = (at: number) => ({ at }) as never;
+    const window = { resets: [reset(500), reset(100), reset(300)] } as never;
+    expect(nextReset(window, 200)?.at).toBe(300);
+    expect(nextReset(window, 600)).toBeUndefined();
+  });
+});
+
+describe("bankedResets", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const iso = (ms: number) => new Date(now + ms).toISOString();
+
+  it("counts credits and flags one that lapses within three days", () => {
+    const result = bankedResets(
+      [
+        { availableCount: 1, nextExpiresAt: iso(2 * DAY) },
+        { availableCount: 2, nextExpiresAt: iso(9 * DAY) },
+        undefined,
+      ],
+      now,
+    );
+    expect(result).toMatchObject({ count: 3, expiresSoon: true });
+    expect(result.soonest).toBe(now + 2 * DAY);
+  });
+
+  it("reads per-kind options and ignores empty ones", () => {
+    const result = bankedResets(
+      [
+        {
+          availableCount: 1,
+          options: [
+            { availableCount: 0, expiresAt: iso(DAY) },
+            { availableCount: 1, expiresAt: iso(10 * DAY) },
+          ],
+        },
+      ],
+      now,
+    );
+    expect(result).toMatchObject({ count: 1, expiresSoon: false });
+  });
+
+  it("reports nothing when no account has a credit", () => {
+    expect(bankedResets([{ availableCount: 0 }], now)).toMatchObject({
+      count: 0,
+      expiresSoon: false,
+    });
+  });
+});
