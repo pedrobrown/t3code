@@ -12,7 +12,7 @@ import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
 import { RotateCcwIcon, SlidersHorizontalIcon, TicketIcon } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { Fragment, type ReactNode, useId } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -292,39 +292,21 @@ function UsageRows({
   );
 }
 
-/** One dot per banked reset, under the circle; amber when the first lapses soon. */
-function BankedDots({ group, now }: { readonly group: Group; readonly now: number }) {
+/** The soonest banked reset as a chip over the circle's bottom edge; amber when it lapses soon. */
+function BankedChip({ group, now }: { readonly group: Group; readonly now: number }) {
   const banked = bankedOf(group, now);
   if (banked.count === 0) return null;
-  return (
-    <span aria-hidden className="mt-0.5 flex h-1.5 items-center gap-0.75">
-      {Array.from({ length: Math.min(banked.count, 5) }, (_, index) => (
-        <span
-          key={index}
-          className={cn(
-            "size-[5px] rounded-full",
-            banked.expiresSoon ? "bg-warning-foreground" : "bg-muted-foreground",
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
-/** When the soonest banked reset lapses, as a last line under the circle's times. */
-function BankedLine({ group, now }: { readonly group: Group; readonly now: number }) {
-  const banked = bankedOf(group, now);
-  if (banked.count === 0 || banked.soonest === undefined) return null;
   return (
     <span
       aria-hidden
       className={cn(
-        "flex items-center gap-0.5 text-3xs leading-3 tabular-nums",
+        "absolute -bottom-2 left-1/2 z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-background px-1 text-3xs leading-3.5 whitespace-nowrap tabular-nums",
         banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
       )}
     >
+      {banked.count > 1 ? `${banked.count}×` : null}
       <RotateCcwIcon className="size-2.5" />
-      {shortDuration(banked.soonest - now, true)}
+      {banked.soonest === undefined ? null : shortDuration(banked.soonest - now, true)}
     </span>
   );
 }
@@ -390,28 +372,36 @@ function UsageCircle({
         <span className="absolute inset-0 flex items-center justify-center">
           <GroupIcon group={group} />
         </span>
+        <BankedChip group={group} now={now} />
       </span>
-      <BankedDots group={group} now={now} />
       {showTimes ? (
-        <span className="mt-0.5 flex flex-col items-center text-3xs leading-3 tabular-nums">
-          {group.windows.map((window) => {
+        <span
+          className={cn(
+            "flex items-center gap-1 text-3xs leading-3 tabular-nums",
+            bankedOf(group, now).count > 0 ? "mt-2.5" : "mt-0.5",
+          )}
+        >
+          {group.windows.map((window, index) => {
             const next = nextReset(window, now);
             return (
-              <span
-                key={`${window.kind}:${window.id}`}
-                className={
-                  window.remainingPercent <= 20
-                    ? toneClass(window.remainingPercent)
-                    : "text-muted-foreground"
-                }
-              >
-                {next ? shortDuration(next.at - now, true) : "–"}
-              </span>
+              <Fragment key={`${window.kind}:${window.id}`}>
+                {index > 0 ? <span className="text-muted-foreground/50">/</span> : null}
+                <span
+                  className={
+                    window.remainingPercent <= 20
+                      ? toneClass(window.remainingPercent)
+                      : "text-muted-foreground"
+                  }
+                >
+                  {next ? shortDuration(next.at - now, true) : "–"}
+                </span>
+              </Fragment>
             );
           })}
         </span>
+      ) : bankedOf(group, now).count > 0 ? (
+        <span className="mt-2.5" />
       ) : null}
-      <BankedLine group={group} now={now} />
     </GroupLink>
   );
 }

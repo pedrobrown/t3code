@@ -4,14 +4,17 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** Compact time until reset: "4d 8h", "4h 54m" or "28m"; tight drops the spaces and the minute unit. */
+/**
+ * Time until reset. Tight shows one unit: days from a day on, hours from an hour on, else minutes.
+ * The default spells two units: "4d 8h", "4h 54m" or "28m".
+ */
 export function shortDuration(ms: number, tight = false): string {
   const days = Math.floor(ms / DAY);
   const hours = Math.floor((ms % DAY) / HOUR);
   const minutes = Math.floor((ms % HOUR) / MINUTE);
   if (tight) {
-    if (days > 0) return `${days}d${hours}h`;
-    if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}`;
+    if (days > 0) return `${days}d`;
+    if (hours > 0) return `${hours}h`;
     return `${minutes}m`;
   }
   if (days > 0) return `${days}d ${hours}h`;
