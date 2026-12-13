@@ -57,13 +57,6 @@ function familyOf(label: string): string | null {
   return rest && family ? family : null;
 }
 
-function tagOf(family: string): string {
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- model family abbreviation
-  if (family.startsWith("Gemini")) return "Gem";
-  if (family.startsWith("Claude")) return "3P";
-  return family.slice(0, 4);
-}
-
 function toTone(left: number): string {
   if (left <= 10) return "text-error-foreground";
   if (left <= 20) return "text-warning-foreground";
@@ -89,7 +82,7 @@ export function SidebarUsageLimits() {
         id: family ? `${pool.driver}:${family}` : pool.driver,
         driver: pool.driver,
         provider: providerClients.get(pool.driver)?.label ?? String(pool.driver),
-        tag: family ? tagOf(family) : null,
+        tag: family ? family.replace(/ models?$/i, "") : null,
         color: barColor(pool.driver),
         windows: [...windows].sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]).slice(0, 2),
       }));
@@ -136,73 +129,80 @@ export function SidebarUsageLimits() {
           </MenuPopup>
         </Menu>
       </div>
-      {shown.map((group) => (
-        <Link
-          key={group.id}
-          to="/usage"
-          title={[
-            group.tag ? `${group.provider} · ${group.tag}` : group.provider,
-            ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
-          ].join("\n")}
-          className="flex gap-1 rounded-sm border-t px-2 py-1 hover:bg-muted/50"
-        >
-          <span
-            className="flex shrink-0 flex-col items-center"
-            style={{ width: "1.5rem" }}
-            aria-hidden
+      {shown.map((group, index) => {
+        const continued = shown[index - 1]?.driver === group.driver;
+        return (
+          <Link
+            key={group.id}
+            to="/usage"
+            title={[
+              group.tag ? `${group.provider} · ${group.tag}` : group.provider,
+              ...group.windows.map((window) => `${window.label}: ${window.remainingPercent}%`),
+            ].join("\n")}
+            className={cn(
+              "flex gap-1 rounded-sm px-2 py-1 hover:bg-muted/50",
+              !continued && "border-t",
+            )}
           >
-            <ProviderInstanceIcon
-              driverKind={group.driver}
-              displayName={group.provider}
-              indicatorBackground="var(--background)"
-              className="size-4"
-              iconClassName="size-3.5"
-            />
-            {group.tag ? <span className="text-3xs text-muted-foreground">{group.tag}</span> : null}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {group.windows.map((window) => {
-              const next = window.resets
-                .map((reset) => reset.at)
-                .filter((at) => at > now)
-                .sort((a, b) => a - b)[0];
-              const label =
-                window.kind === "session" ? "5h" : window.kind === "weekly" ? gt`wk` : gt`mo`;
-              return (
-                <span
-                  key={`${window.kind}:${window.id}`}
-                  className="grid items-center gap-1.5 tabular-nums"
-                  style={{ gridTemplateColumns: "1.25rem minmax(0,1fr) 2rem 2.75rem" }}
-                >
-                  <span className="text-muted-foreground">{label}</span>
-                  <span className="relative h-[3px] rounded-full bg-muted">
-                    <span
-                      className="absolute inset-y-0 left-0 rounded-full"
-                      style={{
-                        width: `${window.remainingPercent}%`,
-                        backgroundColor: group.color,
-                      }}
-                    />
-                    {window.paceRemainingPercent !== null ? (
+            <span
+              className="flex shrink-0 flex-col items-center"
+              style={{ width: "1.5rem" }}
+              aria-hidden
+            >
+              {continued ? null : (
+                <ProviderInstanceIcon
+                  driverKind={group.driver}
+                  displayName={group.provider}
+                  indicatorBackground="var(--background)"
+                  className="size-4"
+                  iconClassName="size-3.5"
+                />
+              )}
+            </span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {group.windows.map((window) => {
+                const next = window.resets
+                  .map((reset) => reset.at)
+                  .filter((at) => at > now)
+                  .sort((a, b) => a - b)[0];
+                const label =
+                  window.kind === "session" ? "5h" : window.kind === "weekly" ? gt`wk` : gt`mo`;
+                return (
+                  <span
+                    key={`${window.kind}:${window.id}`}
+                    className="grid items-center gap-1.5 tabular-nums"
+                    style={{ gridTemplateColumns: "1.25rem minmax(0,1fr) 2rem 2.75rem" }}
+                  >
+                    <span className="text-muted-foreground">{label}</span>
+                    <span className="relative h-[3px] rounded-full bg-muted">
                       <span
-                        aria-hidden
-                        className="absolute -top-0.5 h-[7px] w-px bg-foreground"
-                        style={{ left: `${window.paceRemainingPercent}%` }}
+                        className="absolute inset-y-0 left-0 rounded-full"
+                        style={{
+                          width: `${window.remainingPercent}%`,
+                          backgroundColor: group.color,
+                        }}
                       />
-                    ) : null}
+                      {window.paceRemainingPercent !== null ? (
+                        <span
+                          aria-hidden
+                          className="absolute -top-0.5 h-[7px] w-px bg-foreground"
+                          style={{ left: `${window.paceRemainingPercent}%` }}
+                        />
+                      ) : null}
+                    </span>
+                    <span className={cn("text-end font-medium", toTone(window.remainingPercent))}>
+                      {window.remainingPercent}%
+                    </span>
+                    <span className="text-end text-muted-foreground">
+                      {next === undefined ? "" : shortDuration(next - now)}
+                    </span>
                   </span>
-                  <span className={cn("text-end font-medium", toTone(window.remainingPercent))}>
-                    {window.remainingPercent}%
-                  </span>
-                  <span className="text-end text-muted-foreground">
-                    {next === undefined ? "" : shortDuration(next - now)}
-                  </span>
-                </span>
-              );
-            })}
-          </span>
-        </Link>
-      ))}
+                );
+              })}
+            </span>
+          </Link>
+        );
+      })}
     </div>
   );
 }
