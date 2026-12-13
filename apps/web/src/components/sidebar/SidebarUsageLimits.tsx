@@ -11,7 +11,7 @@ import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsC
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { RotateCcwIcon, SlidersHorizontalIcon, TicketIcon } from "lucide-react";
+import { SlidersHorizontalIcon, TicketIcon } from "lucide-react";
 import { Fragment, type ReactNode, useId } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -26,6 +26,8 @@ import { Button } from "../ui/button";
 import {
   Menu,
   MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -48,6 +50,9 @@ const TIMES_STORAGE_KEY = "t3code:sidebar-usage-limits-times";
 const Selection = Schema.Array(Schema.String);
 const NONE: ReadonlyArray<string> = [];
 const View = Schema.Literals(["rows", "rings"]);
+const RESET_STYLE_KEY = "t3code:sidebar-usage-limits-reset-style";
+const ResetStyle = Schema.Literals(["eclipse", "discs", "bars"]);
+type ResetStyle = typeof ResetStyle.Type;
 
 interface Group {
   readonly id: string;
@@ -292,22 +297,47 @@ function UsageRows({
   );
 }
 
-/** The soonest banked reset as a chip over the circle's lower-right edge, taking no layout space; amber when it lapses soon. */
-function BankedChip({ group, now }: { readonly group: Group; readonly now: number }) {
-  const banked = bankedOf(group, now);
-  if (banked.count === 0) return null;
+/** Reserve discs peeking out behind the circle, one per banked reset, the first amber when it lapses soon. */
+function ReservedDiscs({
+  count,
+  soon,
+  variant,
+}: {
+  readonly count: number;
+  readonly soon: boolean;
+  readonly variant: "eclipse" | "discs";
+}) {
+  if (count === 0) return null;
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "absolute -right-1.5 bottom-0 z-10 flex items-center gap-0.5 rounded-full border bg-background px-1 text-3xs leading-3.5 whitespace-nowrap tabular-nums",
-        banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
+    <>
+      {Array.from({ length: Math.min(count, 3) }, (_, index) => Math.min(count, 3) - index).map(
+        (depth) => {
+          const lapsing = soon && depth === 1;
+          return variant === "eclipse" ? (
+            <circle
+              key={depth}
+              cx={22 + depth * 2}
+              cy="22"
+              r="19"
+              strokeWidth="1"
+              style={{ stroke: "var(--sidebar)" }}
+              className={lapsing ? "fill-warning-foreground" : "fill-muted-foreground/60"}
+            />
+          ) : (
+            <circle
+              key={depth}
+              cx={22 + depth * 2.6}
+              cy="22"
+              r="19"
+              strokeWidth="1.6"
+              style={{ fill: "var(--sidebar)" }}
+              className={lapsing ? "stroke-warning-foreground" : "stroke-muted-foreground"}
+            />
+          );
+        },
       )}
-    >
-      {banked.count > 1 ? `${banked.count}×` : null}
-      <RotateCcwIcon className="size-2.5" />
-      {banked.soonest === undefined ? null : shortDuration(banked.soonest - now, true)}
-    </span>
+      <circle cx="22" cy="22" r="20.5" style={{ fill: "var(--sidebar)" }} />
+    </>
   );
 }
 
@@ -316,12 +346,17 @@ function UsageCircle({
   group,
   now,
   showTimes,
+  resetStyle,
 }: {
   readonly group: Group;
   readonly now: number;
   readonly showTimes: boolean;
+  readonly resetStyle: ResetStyle;
 }) {
   const id = useId();
+  const banked = bankedOf(group, now);
+  // The bars style lives in the time line's separator, so it needs the times.
+  const marker = resetStyle === "bars" && !showTimes ? "discs" : resetStyle;
   const [ring, disc] = group.windows;
   if (!ring) return null;
   const level = disc ? 8 + (1 - disc.remainingPercent / 100) * 28 : null;
@@ -333,12 +368,15 @@ function UsageCircle({
       style={{ width: "25%" }}
     >
       <span className="relative inline-flex" style={{ width: 44, height: 44 }}>
-        <svg width="44" height="44" aria-hidden>
+        <svg width="44" height="44" aria-hidden style={{ overflow: "visible" }}>
           <defs>
             <clipPath id={id}>
               <circle cx="22" cy="22" r="14" />
             </clipPath>
           </defs>
+          {marker === "bars" ? null : (
+            <ReservedDiscs count={banked.count} soon={banked.expiresSoon} variant={marker} />
+          )}
           <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" className="stroke-muted" />
           {ring.remainingPercent > 0 ? (
             <circle
@@ -372,15 +410,34 @@ function UsageCircle({
         <span className="absolute inset-0 flex items-center justify-center">
           <GroupIcon group={group} />
         </span>
-        <BankedChip group={group} now={now} />
       </span>
       {showTimes ? (
-        <span className="mt-0.5 flex items-center gap-1 text-3xs leading-3 tabular-nums">
+        <span className="mt-0.5 flex items-center gap-px text-3xs leading-3 tracking-tighter whitespace-nowrap tabular-nums">
           {group.windows.map((window, index) => {
             const next = nextReset(window, now);
             return (
               <Fragment key={`${window.kind}:${window.id}`}>
-                {index > 0 ? <span className="text-muted-foreground/50">/</span> : null}
+                {index > 0 ? (
+                  <span className="flex">
+                    {Array.from(
+                      { length: marker === "bars" ? Math.min(Math.max(banked.count, 1), 3) : 1 },
+                      (_, bar) => (
+                        <span
+                          key={bar}
+                          className={
+                            marker === "bars" && banked.count > 0
+                              ? banked.expiresSoon && bar === 0
+                                ? "text-warning-foreground"
+                                : "text-foreground"
+                              : "text-muted-foreground/50"
+                          }
+                        >
+                          /
+                        </span>
+                      ),
+                    )}
+                  </span>
+                ) : null}
                 <span
                   className={
                     window.remainingPercent <= 20
@@ -393,6 +450,13 @@ function UsageCircle({
               </Fragment>
             );
           })}
+          {banked.count > 0 && banked.soonest !== undefined ? (
+            <span
+              className={banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground"}
+            >
+              ·{shortDuration(banked.soonest - now, true)}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </GroupLink>
@@ -407,6 +471,7 @@ export function SidebarUsageLimits() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [selected, setSelected] = useLocalStorage(STORAGE_KEY, NONE, Selection);
   const [view, setView] = useLocalStorage(VIEW_STORAGE_KEY, "rows", View);
+  const [resetStyle, setResetStyle] = useLocalStorage(RESET_STYLE_KEY, "discs", ResetStyle);
   const [showTimes, setShowTimes] = useLocalStorage(TIMES_STORAGE_KEY, true, Schema.Boolean);
 
   const groups: Group[] = collectLimitPools(collectLimitAccounts(presentations), now).flatMap(
@@ -470,6 +535,23 @@ export function SidebarUsageLimits() {
               <MenuRadioItem value="rows">{gt`Rows`}</MenuRadioItem>
               <MenuRadioItem value="rings">{gt`Circles`}</MenuRadioItem>
             </MenuRadioGroup>
+            <MenuSeparator />
+            <MenuGroup>
+              <MenuGroupLabel>{gt`Reset marker`}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={resetStyle}
+                onValueChange={(value) =>
+                  setResetStyle(
+                    value === "eclipse" ? "eclipse" : value === "bars" ? "bars" : "discs",
+                  )
+                }
+              >
+                <MenuRadioItem value="eclipse">{gt`Eclipse`}</MenuRadioItem>
+                <MenuRadioItem value="discs">{gt`Discs`}</MenuRadioItem>
+                <MenuRadioItem value="bars">{gt`Bars`}</MenuRadioItem>
+              </MenuRadioGroup>
+            </MenuGroup>
+            <MenuSeparator />
             <MenuCheckboxItem checked={showTimes} onCheckedChange={setShowTimes}>
               {gt`Reset times`}
             </MenuCheckboxItem>
@@ -489,7 +571,13 @@ export function SidebarUsageLimits() {
       {view === "rings" ? (
         <div className="flex flex-wrap gap-y-1 border-t px-1 pt-1">
           {shown.map((group) => (
-            <UsageCircle key={group.id} group={group} now={now} showTimes={showTimes} />
+            <UsageCircle
+              key={group.id}
+              group={group}
+              now={now}
+              showTimes={showTimes}
+              resetStyle={resetStyle}
+            />
           ))}
         </div>
       ) : (
