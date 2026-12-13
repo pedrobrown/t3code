@@ -54,7 +54,7 @@ const Selection = Schema.Array(Schema.String);
 const NONE: ReadonlyArray<string> = [];
 const View = Schema.Literals(["rows", "rings"]);
 const RESET_STYLE_KEY = "t3code:sidebar-usage-limits-reset-style";
-const ResetStyle = Schema.Literals(["beads", "discs", "bars"]);
+const ResetStyle = Schema.Literals(["cartridge", "discs", "bars"]);
 type ResetStyle = typeof ResetStyle.Type;
 
 interface Group {
@@ -320,27 +320,13 @@ function UsageRows({
   );
 }
 
-/** One mark per banked reset, colored by how soon that credit lapses: beads beside the circle or discs behind it. */
-function ReservedMarks({
-  tones,
-  variant,
-}: {
-  readonly tones: readonly ExpiryTone[];
-  readonly variant: "beads" | "discs";
-}) {
+/** A 296° gauge whose opening at the bottom holds the banked-reset capsules. */
+const CARTRIDGE_ARC = "M11.93 38.11A19 19 0 1 1 32.07 38.11";
+
+/** One mark per banked reset, colored by how soon that credit lapses: discs behind the circle. */
+function ReservedMarks({ tones }: { readonly tones: readonly ExpiryTone[] }) {
   if (tones.length === 0) return null;
   const shown = tones.slice(0, 3);
-  if (variant === "beads") {
-    const top = 22 - ((shown.length - 1) * 7) / 2;
-    return (
-      <>
-        {shown.map((tone, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- marks are positional and have no ids
-          <circle key={index} cx="47" cy={top + index * 7} r="2.6" className={TONE_FILL[tone]} />
-        ))}
-      </>
-    );
-  }
   return (
     <>
       {[...shown.entries()].reverse().map(([index, tone]) => (
@@ -392,22 +378,61 @@ function UsageCircle({
               <circle cx="22" cy="22" r="14" />
             </clipPath>
           </defs>
-          {marker === "bars" ? null : <ReservedMarks tones={banked.expiries} variant={marker} />}
-          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" className="stroke-muted" />
-          {ring.remainingPercent > 0 ? (
-            <circle
-              cx="22"
-              cy="22"
-              r="19"
-              fill="none"
-              strokeWidth="3"
-              stroke={group.color}
-              strokeLinecap="round"
-              pathLength={100}
-              strokeDasharray={`${ring.remainingPercent} 100`}
-              transform="rotate(-90 22 22)"
-            />
-          ) : null}
+          {marker === "discs" ? <ReservedMarks tones={banked.expiries} /> : null}
+          {marker === "cartridge" ? (
+            <>
+              <path
+                d={CARTRIDGE_ARC}
+                fill="none"
+                strokeWidth="3"
+                strokeLinecap="round"
+                pathLength={100}
+                className="stroke-muted"
+              />
+              {ring.remainingPercent > 0 ? (
+                <path
+                  d={CARTRIDGE_ARC}
+                  fill="none"
+                  strokeWidth="3"
+                  stroke={group.color}
+                  strokeLinecap="round"
+                  pathLength={100}
+                  strokeDasharray={`${ring.remainingPercent} 100`}
+                />
+              ) : null}
+              {banked.expiries.slice(0, 3).map((tone, index, shown) => (
+                <rect
+                  // oxlint-disable-next-line react/no-array-index-key -- marks are positional and have no ids
+                  key={index}
+                  x="19.9"
+                  y="38.5"
+                  width="4.2"
+                  height="5"
+                  rx="1.2"
+                  className={TONE_FILL[tone]}
+                  transform={`rotate(${(index - (shown.length - 1) / 2) * 16} 22 22)`}
+                />
+              ))}
+            </>
+          ) : (
+            <>
+              <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" className="stroke-muted" />
+              {ring.remainingPercent > 0 ? (
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="19"
+                  fill="none"
+                  strokeWidth="3"
+                  stroke={group.color}
+                  strokeLinecap="round"
+                  pathLength={100}
+                  strokeDasharray={`${ring.remainingPercent} 100`}
+                  transform="rotate(-90 22 22)"
+                />
+              ) : null}
+            </>
+          )}
           {level !== null ? (
             <>
               <circle cx="22" cy="22" r="14" className="fill-muted" opacity={0.5} />
@@ -475,7 +500,7 @@ export function SidebarUsageLimits() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [selected, setSelected] = useLocalStorage(STORAGE_KEY, NONE, Selection);
   const [view, setView] = useLocalStorage(VIEW_STORAGE_KEY, "rows", View);
-  const [resetStyle, setResetStyle] = useLocalStorage(RESET_STYLE_KEY, "beads", ResetStyle);
+  const [resetStyle, setResetStyle] = useLocalStorage(RESET_STYLE_KEY, "cartridge", ResetStyle);
   const [showTimes, setShowTimes] = useLocalStorage(TIMES_STORAGE_KEY, true, Schema.Boolean);
 
   const groups: Group[] = collectLimitPools(collectLimitAccounts(presentations), now).flatMap(
@@ -545,10 +570,12 @@ export function SidebarUsageLimits() {
               <MenuRadioGroup
                 value={resetStyle}
                 onValueChange={(value) =>
-                  setResetStyle(value === "bars" ? "bars" : value === "discs" ? "discs" : "beads")
+                  setResetStyle(
+                    value === "bars" ? "bars" : value === "discs" ? "discs" : "cartridge",
+                  )
                 }
               >
-                <MenuRadioItem value="beads">{gt`Beads`}</MenuRadioItem>
+                <MenuRadioItem value="cartridge">{gt`Cartridge`}</MenuRadioItem>
                 <MenuRadioItem value="discs">{gt`Discs`}</MenuRadioItem>
                 <MenuRadioItem value="bars">{gt`Bars`}</MenuRadioItem>
               </MenuRadioGroup>
