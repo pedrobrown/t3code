@@ -151,7 +151,7 @@ export function SidebarUsageLimits() {
             className="flex gap-1 rounded-sm border-t px-2 py-1 hover:bg-muted/50"
           >
             <span
-              className="flex shrink-0 flex-col items-center"
+              className="flex shrink-0 flex-col items-center justify-center"
               style={{ width: "1.5rem" }}
               aria-hidden
             >
