@@ -11,7 +11,7 @@ import { formatDuration, resetCreditChoices } from "@t3tools/shared/usageLimitsC
 import { Link } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react";
-import { SlidersHorizontalIcon, TicketIcon } from "lucide-react";
+import { RotateCcwIcon, SlidersHorizontalIcon, TicketIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
@@ -98,15 +98,7 @@ function bankedOf(group: Group, now: number) {
   );
 }
 
-function BankedBadge({
-  group,
-  now,
-  pill = false,
-}: {
-  readonly group: Group;
-  readonly now: number;
-  readonly pill?: boolean;
-}) {
+function BankedBadge({ group, now }: { readonly group: Group; readonly now: number }) {
   const banked = bankedOf(group, now);
   if (banked.count === 0) return null;
   return (
@@ -114,12 +106,7 @@ function BankedBadge({
       aria-hidden
       className={cn(
         "inline-flex items-center gap-0.5 text-3xs leading-none font-medium tabular-nums",
-        pill && "rounded-full border bg-background px-1 py-0.5",
-        banked.expiresSoon
-          ? "text-warning-foreground"
-          : pill
-            ? "text-foreground"
-            : "text-muted-foreground",
+        banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
       )}
     >
       <TicketIcon className="size-3" />
@@ -305,6 +292,43 @@ function UsageRows({
   );
 }
 
+/** One dot per banked reset, under the circle; amber when the first lapses soon. */
+function BankedDots({ group, now }: { readonly group: Group; readonly now: number }) {
+  const banked = bankedOf(group, now);
+  if (banked.count === 0) return null;
+  return (
+    <span aria-hidden className="mt-0.5 flex h-1.5 items-center gap-0.75">
+      {Array.from({ length: Math.min(banked.count, 5) }, (_, index) => (
+        <span
+          key={index}
+          className={cn(
+            "size-[5px] rounded-full",
+            banked.expiresSoon ? "bg-warning-foreground" : "bg-muted-foreground",
+          )}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** When the soonest banked reset lapses, as a last line under the circle's times. */
+function BankedLine({ group, now }: { readonly group: Group; readonly now: number }) {
+  const banked = bankedOf(group, now);
+  if (banked.count === 0 || banked.soonest === undefined) return null;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "flex items-center gap-0.5 text-3xs leading-3 tabular-nums",
+        banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
+      )}
+    >
+      <RotateCcwIcon className="size-2.5" />
+      {shortDuration(banked.soonest - now, true)}
+    </span>
+  );
+}
+
 /** The 5-hour window drains the border and the weekly one drains the disc behind the icon. */
 function UsageCircle({
   group,
@@ -366,10 +390,8 @@ function UsageCircle({
         <span className="absolute inset-0 flex items-center justify-center">
           <GroupIcon group={group} />
         </span>
-        <span className="absolute top-0 right-0 z-10">
-          <BankedBadge group={group} now={now} pill />
-        </span>
       </span>
+      <BankedDots group={group} now={now} />
       {showTimes ? (
         <span className="mt-0.5 flex flex-col items-center text-3xs leading-3 tabular-nums">
           {group.windows.map((window) => {
@@ -389,6 +411,7 @@ function UsageCircle({
           })}
         </span>
       ) : null}
+      <BankedLine group={group} now={now} />
     </GroupLink>
   );
 }
