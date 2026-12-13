@@ -37,7 +37,10 @@ import {
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { barColor } from "../usage/UsageLimits";
 import {
+  type ExpiryTone,
   bankedResets,
+  creditExpiries,
+  expiryTone,
   familyOf,
   nextReset,
   shortDuration,
@@ -51,7 +54,7 @@ const Selection = Schema.Array(Schema.String);
 const NONE: ReadonlyArray<string> = [];
 const View = Schema.Literals(["rows", "rings"]);
 const RESET_STYLE_KEY = "t3code:sidebar-usage-limits-reset-style";
-const ResetStyle = Schema.Literals(["eclipse", "discs", "bars"]);
+const ResetStyle = Schema.Literals(["beads", "discs", "bars"]);
 type ResetStyle = typeof ResetStyle.Type;
 
 interface Group {
@@ -97,11 +100,31 @@ function useWindowLabel() {
 }
 
 function bankedOf(group: Group, now: number) {
-  return bankedResets(
-    group.accounts.map((account) => account.limits.resetCredits),
-    now,
-  );
+  const credits = group.accounts.map((account) => account.limits.resetCredits);
+  return {
+    ...bankedResets(credits, now),
+    expiries: creditExpiries(credits, now).map((at) => expiryTone(at, now)),
+  };
 }
+
+const TONE_FILL: Record<ExpiryTone, string> = {
+  error: "fill-error-foreground",
+  warning: "fill-warning-foreground",
+  ok: "fill-success-foreground",
+  unknown: "fill-muted-foreground",
+};
+const TONE_STROKE: Record<ExpiryTone, string> = {
+  error: "stroke-error-foreground",
+  warning: "stroke-warning-foreground",
+  ok: "stroke-success-foreground",
+  unknown: "stroke-muted-foreground",
+};
+const TONE_TEXT: Record<ExpiryTone, string> = {
+  error: "text-error-foreground",
+  warning: "text-warning-foreground",
+  ok: "text-success-foreground",
+  unknown: "text-foreground",
+};
 
 function BankedBadge({ group, now }: { readonly group: Group; readonly now: number }) {
   const banked = bankedOf(group, now);
@@ -297,45 +320,40 @@ function UsageRows({
   );
 }
 
-/** Reserve discs peeking out behind the circle, one per banked reset, the first amber when it lapses soon. */
-function ReservedDiscs({
-  count,
-  soon,
+/** One mark per banked reset, colored by how soon that credit lapses: beads beside the circle or discs behind it. */
+function ReservedMarks({
+  tones,
   variant,
 }: {
-  readonly count: number;
-  readonly soon: boolean;
-  readonly variant: "eclipse" | "discs";
+  readonly tones: readonly ExpiryTone[];
+  readonly variant: "beads" | "discs";
 }) {
-  if (count === 0) return null;
+  if (tones.length === 0) return null;
+  const shown = tones.slice(0, 3);
+  if (variant === "beads") {
+    const top = 22 - ((shown.length - 1) * 7) / 2;
+    return (
+      <>
+        {shown.map((tone, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- marks are positional and have no ids
+          <circle key={index} cx="47" cy={top + index * 7} r="2.6" className={TONE_FILL[tone]} />
+        ))}
+      </>
+    );
+  }
   return (
     <>
-      {Array.from({ length: Math.min(count, 3) }, (_, index) => Math.min(count, 3) - index).map(
-        (depth) => {
-          const lapsing = soon && depth === 1;
-          return variant === "eclipse" ? (
-            <circle
-              key={depth}
-              cx={22 + depth * 2}
-              cy="22"
-              r="19"
-              strokeWidth="1"
-              style={{ stroke: "var(--sidebar)" }}
-              className={lapsing ? "fill-warning-foreground" : "fill-muted-foreground/60"}
-            />
-          ) : (
-            <circle
-              key={depth}
-              cx={22 + depth * 2.6}
-              cy="22"
-              r="19"
-              strokeWidth="1.6"
-              style={{ fill: "var(--sidebar)" }}
-              className={lapsing ? "stroke-warning-foreground" : "stroke-muted-foreground"}
-            />
-          );
-        },
-      )}
+      {[...shown.entries()].reverse().map(([index, tone]) => (
+        <circle
+          key={index}
+          cx={22 + (index + 1) * 2.6}
+          cy="22"
+          r="19"
+          strokeWidth="1.6"
+          style={{ fill: "var(--sidebar)" }}
+          className={TONE_STROKE[tone]}
+        />
+      ))}
       <circle cx="22" cy="22" r="20.5" style={{ fill: "var(--sidebar)" }} />
     </>
   );
@@ -374,9 +392,7 @@ function UsageCircle({
               <circle cx="22" cy="22" r="14" />
             </clipPath>
           </defs>
-          {marker === "bars" ? null : (
-            <ReservedDiscs count={banked.count} soon={banked.expiresSoon} variant={marker} />
-          )}
+          {marker === "bars" ? null : <ReservedMarks tones={banked.expiries} variant={marker} />}
           <circle cx="22" cy="22" r="19" fill="none" strokeWidth="3" className="stroke-muted" />
           {ring.remainingPercent > 0 ? (
             <circle
@@ -419,23 +435,18 @@ function UsageCircle({
               <Fragment key={`${window.kind}:${window.id}`}>
                 {index > 0 ? (
                   <span className="flex">
-                    {Array.from(
-                      { length: marker === "bars" ? Math.min(Math.max(banked.count, 1), 3) : 1 },
-                      (_, bar) => (
-                        <span
-                          key={bar}
-                          className={
-                            marker === "bars" && banked.count > 0
-                              ? banked.expiresSoon && bar === 0
-                                ? "text-warning-foreground"
-                                : "text-foreground"
-                              : "text-muted-foreground/50"
-                          }
-                        >
-                          /
-                        </span>
-                      ),
-                    )}
+                    {(marker === "bars" && banked.count > 0
+                      ? banked.expiries.slice(0, 3)
+                      : [undefined]
+                    ).map((tone, bar) => (
+                      <span
+                        // oxlint-disable-next-line react/no-array-index-key -- slashes are positional and have no ids
+                        key={bar}
+                        className={tone ? TONE_TEXT[tone] : "text-muted-foreground/50"}
+                      >
+                        /
+                      </span>
+                    ))}
                   </span>
                 ) : null}
                 <span
@@ -450,13 +461,6 @@ function UsageCircle({
               </Fragment>
             );
           })}
-          {banked.count > 0 && banked.soonest !== undefined ? (
-            <span
-              className={banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground"}
-            >
-              ·{shortDuration(banked.soonest - now, true)}
-            </span>
-          ) : null}
         </span>
       ) : null}
     </GroupLink>
@@ -471,7 +475,7 @@ export function SidebarUsageLimits() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [selected, setSelected] = useLocalStorage(STORAGE_KEY, NONE, Selection);
   const [view, setView] = useLocalStorage(VIEW_STORAGE_KEY, "rows", View);
-  const [resetStyle, setResetStyle] = useLocalStorage(RESET_STYLE_KEY, "discs", ResetStyle);
+  const [resetStyle, setResetStyle] = useLocalStorage(RESET_STYLE_KEY, "beads", ResetStyle);
   const [showTimes, setShowTimes] = useLocalStorage(TIMES_STORAGE_KEY, true, Schema.Boolean);
 
   const groups: Group[] = collectLimitPools(collectLimitAccounts(presentations), now).flatMap(
@@ -541,12 +545,10 @@ export function SidebarUsageLimits() {
               <MenuRadioGroup
                 value={resetStyle}
                 onValueChange={(value) =>
-                  setResetStyle(
-                    value === "eclipse" ? "eclipse" : value === "bars" ? "bars" : "discs",
-                  )
+                  setResetStyle(value === "bars" ? "bars" : value === "discs" ? "discs" : "beads")
                 }
               >
-                <MenuRadioItem value="eclipse">{gt`Eclipse`}</MenuRadioItem>
+                <MenuRadioItem value="beads">{gt`Beads`}</MenuRadioItem>
                 <MenuRadioItem value="discs">{gt`Discs`}</MenuRadioItem>
                 <MenuRadioItem value="bars">{gt`Bars`}</MenuRadioItem>
               </MenuRadioGroup>

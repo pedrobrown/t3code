@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   bankedResets,
+  creditExpiries,
+  expiryTone,
   familyOf,
   nextReset,
   shortDuration,
@@ -90,5 +92,37 @@ describe("bankedResets", () => {
       count: 0,
       expiresSoon: false,
     });
+  });
+});
+
+describe("expiryTone", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  it("grades how soon a credit lapses", () => {
+    expect(expiryTone(now + 12 * HOUR, now)).toBe("error");
+    expect(expiryTone(now + 2 * DAY, now)).toBe("warning");
+    expect(expiryTone(now + 9 * DAY, now)).toBe("ok");
+    expect(expiryTone(undefined, now)).toBe("unknown");
+  });
+});
+
+describe("creditExpiries", () => {
+  const now = Date.parse("2026-12-12T12:00:00Z");
+  const iso = (ms: number) => new Date(now + ms).toISOString();
+  it("lists each credit soonest first, unknown last", () => {
+    expect(
+      creditExpiries(
+        [
+          { availableCount: 2, nextExpiresAt: iso(5 * DAY) },
+          {
+            availableCount: 1,
+            options: [{ availableCount: 1, expiresAt: iso(DAY) }],
+          },
+        ],
+        now,
+      ),
+    ).toEqual([now + DAY, now + 5 * DAY, undefined]);
+  });
+  it("ignores empty entries", () => {
+    expect(creditExpiries([{ availableCount: 0 }, undefined], now)).toEqual([]);
   });
 });

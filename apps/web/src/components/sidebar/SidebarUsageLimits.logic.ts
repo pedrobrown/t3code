@@ -69,3 +69,40 @@ export function bankedResets(credits: ReadonlyArray<BankedCredits | undefined>, 
   const soonest = expiries.sort((a, b) => a - b)[0];
   return { count, soonest, expiresSoon: soonest !== undefined && soonest - now <= SOON };
 }
+
+export type ExpiryTone = "error" | "warning" | "ok" | "unknown";
+
+/** How close a credit is to lapsing: a day or less, three days or less, later, or no date known. */
+export function expiryTone(at: number | undefined, now: number): ExpiryTone {
+  if (at === undefined) return "unknown";
+  if (at - now <= DAY) return "error";
+  if (at - now <= SOON) return "warning";
+  return "ok";
+}
+
+/** One entry per banked credit, soonest first; a credit with no known expiry sorts last. */
+export function creditExpiries(
+  credits: ReadonlyArray<BankedCredits | undefined>,
+  now: number,
+): ReadonlyArray<number | undefined> {
+  const parse = (date: string | undefined) => {
+    const at = date ? Date.parse(date) : Number.NaN;
+    return at > now ? at : undefined;
+  };
+  const list: Array<number | undefined> = [];
+  for (const entry of credits) {
+    if (!entry || entry.availableCount === 0) continue;
+    if (entry.options) {
+      for (const option of entry.options) {
+        for (let copy = 0; copy < option.availableCount; copy += 1) {
+          list.push(parse(option.expiresAt));
+        }
+      }
+    } else {
+      for (let copy = 0; copy < entry.availableCount; copy += 1) {
+        list.push(copy === 0 ? parse(entry.nextExpiresAt) : undefined);
+      }
+    }
+  }
+  return list.sort((a, b) => (a ?? Number.POSITIVE_INFINITY) - (b ?? Number.POSITIVE_INFINITY));
+}
