@@ -98,18 +98,31 @@ function bankedOf(group: Group, now: number) {
   );
 }
 
-function BankedBadge({ group, now }: { readonly group: Group; readonly now: number }) {
+function BankedBadge({
+  group,
+  now,
+  pill = false,
+}: {
+  readonly group: Group;
+  readonly now: number;
+  readonly pill?: boolean;
+}) {
   const banked = bankedOf(group, now);
   if (banked.count === 0) return null;
   return (
     <span
       aria-hidden
       className={cn(
-        "inline-flex items-center gap-px text-3xs leading-none tabular-nums",
-        banked.expiresSoon ? "text-warning-foreground" : "text-muted-foreground",
+        "inline-flex items-center gap-0.5 text-3xs leading-none font-medium tabular-nums",
+        pill && "rounded-full border bg-background px-1 py-0.5",
+        banked.expiresSoon
+          ? "text-warning-foreground"
+          : pill
+            ? "text-foreground"
+            : "text-muted-foreground",
       )}
     >
-      <TicketIcon className="size-2.5" />
+      <TicketIcon className="size-3" />
       {banked.count}
     </span>
   );
@@ -353,8 +366,8 @@ function UsageCircle({
         <span className="absolute inset-0 flex items-center justify-center">
           <GroupIcon group={group} />
         </span>
-        <span className="absolute -top-0.5 -right-1">
-          <BankedBadge group={group} now={now} />
+        <span className="absolute top-0 right-0 z-10">
+          <BankedBadge group={group} now={now} pill />
         </span>
       </span>
       {showTimes ? (
