@@ -466,7 +466,9 @@ function UsageCircle({
                         <span
                           // oxlint-disable-next-line react/no-array-index-key -- slashes are positional and have no ids
                           key={bar}
-                          className={tone ? TONE_TEXT[tone] : "text-muted-foreground/50"}
+                          className={
+                            tone ? `${TONE_TEXT[tone]} opacity-70` : "text-muted-foreground"
+                          }
                         >
                           /
                         </span>
