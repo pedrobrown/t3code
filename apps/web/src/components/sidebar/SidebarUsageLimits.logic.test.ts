@@ -5,6 +5,7 @@ import {
   creditExpiries,
   expiryTone,
   familyOf,
+  windowFamily,
   nextReset,
   shortDuration,
   toneClass,
@@ -124,5 +125,14 @@ describe("creditExpiries", () => {
   });
   it("ignores empty entries", () => {
     expect(creditExpiries([{ availableCount: 0 }, undefined], now)).toEqual([]);
+  });
+});
+
+describe("windowFamily", () => {
+  it("falls back to the id prefix when the label names no family", () => {
+    expect(windowFamily({ id: "3p-5h", label: "Session" })).toBe("Claude and GPT models");
+    expect(windowFamily({ id: "gemini-weekly", label: "Weekly" })).toBe("Gemini Models");
+    expect(windowFamily({ id: "x", label: "Gemini Models · Weekly" })).toBe("Gemini Models");
+    expect(windowFamily({ id: "x", label: "Weekly" })).toBeNull();
   });
 });

@@ -42,6 +42,7 @@ import {
   creditExpiries,
   expiryTone,
   familyOf,
+  windowFamily,
   nextReset,
   shortDuration,
   toneClass,
@@ -507,7 +508,8 @@ export function SidebarUsageLimits() {
     (pool) => {
       const byFamily = new Map<string, LimitPoolWindow[]>();
       for (const window of displayLimitWindows(pool)) {
-        const family = familyOf(window.label) ?? "";
+        const family =
+          (pool.driver === "antigravity" ? windowFamily(window) : familyOf(window.label)) ?? "";
         byFamily.set(family, [...(byFamily.get(family) ?? []), window]);
       }
       return [...byFamily].map(([family, windows]) => ({

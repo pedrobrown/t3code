@@ -33,6 +33,21 @@ export function familyOf(label: string): string | null {
   return rest && family ? family : null;
 }
 
+/** The model family of a window: its label prefix, or for Antigravity the id prefix (`3p-5h`, `gemini-weekly`). */
+export function windowFamily(window: {
+  readonly id: string;
+  readonly label: string;
+}): string | null {
+  const fromLabel = familyOf(window.label);
+  if (fromLabel) return fromLabel;
+  const prefix = window.id.match(/^(.+)-[^-]+$/)?.[1]?.toLowerCase();
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- stands in for the provider-reported group name
+  if (prefix === "3p") return "Claude and GPT models";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- stands in for the provider-reported group name
+  if (prefix === "gemini") return "Gemini Models";
+  return null;
+}
+
 export function toneClass(left: number): string {
   if (left <= 10) return "text-error-foreground";
   if (left <= 20) return "text-warning-foreground";
