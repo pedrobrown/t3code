@@ -461,18 +461,17 @@ function UsageCircle({
               <Fragment key={`${window.kind}:${window.id}`}>
                 {index > 0 ? (
                   <span className="flex">
-                    {(marker === "bars" && banked.count > 0
-                      ? banked.expiries.slice(0, 3)
-                      : [undefined]
-                    ).map((tone, bar) => (
-                      <span
-                        // oxlint-disable-next-line react/no-array-index-key -- slashes are positional and have no ids
-                        key={bar}
-                        className={tone ? TONE_TEXT[tone] : "text-muted-foreground/50"}
-                      >
-                        /
-                      </span>
-                    ))}
+                    {[undefined, ...(marker === "bars" ? banked.expiries.slice(0, 3) : [])].map(
+                      (tone, bar) => (
+                        <span
+                          // oxlint-disable-next-line react/no-array-index-key -- slashes are positional and have no ids
+                          key={bar}
+                          className={tone ? TONE_TEXT[tone] : "text-muted-foreground/50"}
+                        >
+                          /
+                        </span>
+                      ),
+                    )}
                   </span>
                 ) : null}
                 <span
