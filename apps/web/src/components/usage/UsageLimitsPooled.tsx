@@ -27,6 +27,7 @@ import {
   useState,
 } from "react";
 
+import { windowFamily } from "../sidebar/SidebarUsageLimits.logic";
 import { ensureLocalApi } from "../../localApi";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -601,7 +602,9 @@ function PoolWindowCard({
   now,
   label,
   description,
+  stacked = false,
 }: {
+  readonly stacked?: boolean;
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
@@ -611,7 +614,12 @@ function PoolWindowCard({
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
   return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
+    <div
+      className={cn(
+        "grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4",
+        !stacked && "md:grid-cols-[11rem_minmax(0,1fr)]",
+      )}
+    >
       <div className="flex flex-col gap-1">
         {label !== null ? (
           <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
@@ -643,6 +651,103 @@ function PoolWindowCard({
         <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
       ) : null}
     </div>
+  );
+}
+
+interface MatrixRow {
+  readonly key: string;
+  readonly pool: LimitPool;
+  readonly tag: string | null;
+  readonly session: LimitPoolWindow | undefined;
+  readonly weekly: LimitPoolWindow | undefined;
+}
+
+/** One row per provider (Antigravity splits by model family) with the 5-hour and weekly windows as columns; null when a pool has other windows. */
+function matrixRows(pool: LimitPool): readonly MatrixRow[] | null {
+  if (pool.driver === "cursor") return null;
+  const families = new Map<string, LimitPoolWindow[]>();
+  for (const window of displayLimitWindows(pool)) {
+    if (window.kind !== "session" && window.kind !== "weekly") return null;
+    const family = (pool.driver === "antigravity" ? windowFamily(window) : null) ?? "";
+    families.set(family, [...(families.get(family) ?? []), window]);
+  }
+  const rows: MatrixRow[] = [];
+  for (const [family, windows] of families) {
+    const session = windows.filter((window) => window.kind === "session");
+    const weekly = windows.filter((window) => window.kind === "weekly");
+    if (session.length > 1 || weekly.length > 1) return null;
+    rows.push({
+      key: `${pool.driver}:${family}`,
+      pool,
+      tag: family ? family.replace(/ models?$/i, "") : null,
+      session: session[0],
+      weekly: weekly[0],
+    });
+  }
+  return rows;
+}
+
+function MatrixSection({
+  rows,
+  now,
+}: {
+  readonly rows: readonly MatrixRow[];
+  readonly now: number;
+}) {
+  const columns = [
+    { kind: "session", window: rows.find((row) => row.session)?.session },
+    { kind: "weekly", window: rows.find((row) => row.weekly)?.weekly },
+  ] as const;
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="hidden gap-3 text-xs font-medium text-muted-foreground md:grid md:grid-cols-[9rem_repeat(2,minmax(0,1fr))]">
+        <span />
+        {columns.map(({ kind, window }) => (
+          <span key={kind}>{window?.label.split(" · ").at(-1) ?? ""}</span>
+        ))}
+      </div>
+      {rows.map((row) => {
+        const color = barColor(row.pool.driver);
+        const label = providerClients.get(row.pool.driver)?.label ?? String(row.pool.driver);
+        return (
+          <div
+            key={row.key}
+            className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-[9rem_repeat(2,minmax(0,1fr))]"
+          >
+            <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
+              <ProviderInstanceIcon
+                driverKind={row.pool.driver}
+                displayName={label}
+                indicatorBackground="var(--background)"
+                className="size-5 shrink-0"
+                iconClassName="size-4 text-foreground/80"
+              />
+              <span className="min-w-0">
+                {label}
+                {row.tag ? (
+                  <span className="block text-xs font-normal text-muted-foreground">{row.tag}</span>
+                ) : null}
+              </span>
+            </h2>
+            {[row.session, row.weekly].map((window, index) =>
+              window ? (
+                <PoolWindowCard
+                  key={`${window.kind}:${window.id}`}
+                  pool={window}
+                  color={color}
+                  now={now}
+                  label={null}
+                  stacked
+                />
+              ) : (
+                // oxlint-disable-next-line react/no-array-index-key -- the two columns are fixed
+                <div key={index} />
+              ),
+            )}
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
@@ -693,6 +798,7 @@ export function UsageLimitsPooled({
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
+  const matrix = pools.flatMap((pool) => matrixRows(pool) ?? []);
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -707,11 +813,14 @@ export function UsageLimitsPooled({
         </p>
       ) : null}
       <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection pool={pool} now={now} />
-          </Fragment>
-        ))}
+        {matrix.length > 0 ? <MatrixSection rows={matrix} now={now} /> : null}
+        {pools.map((pool) =>
+          matrixRows(pool) ? null : (
+            <Fragment key={pool.driver}>
+              <PoolSection pool={pool} now={now} />
+            </Fragment>
+          ),
+        )}
       </SegmentPopoverContext>
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
