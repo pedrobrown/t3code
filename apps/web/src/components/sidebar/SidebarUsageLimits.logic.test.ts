@@ -16,18 +16,13 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 describe("shortDuration", () => {
-  it("spells days, hours and minutes", () => {
-    expect(shortDuration(4 * DAY + 8 * HOUR + 5 * MINUTE)).toBe("4d 8h");
-    expect(shortDuration(4 * HOUR + 54 * MINUTE)).toBe("4h 54m");
-    expect(shortDuration(28 * MINUTE)).toBe("28m");
-  });
-
-  it("shows one unit when tight: days, then hours, then minutes", () => {
-    expect(shortDuration(7 * DAY, true)).toBe("7d");
-    expect(shortDuration(4 * DAY + 8 * HOUR, true)).toBe("4d");
-    expect(shortDuration(23 * HOUR + 59 * MINUTE, true)).toBe("23h");
-    expect(shortDuration(4 * HOUR + 44 * MINUTE, true)).toBe("4h");
-    expect(shortDuration(59 * MINUTE, true)).toBe("59m");
+  it("shows one unit: days, then hours, then minutes", () => {
+    expect(shortDuration(7 * DAY)).toBe("7d");
+    expect(shortDuration(4 * DAY + 8 * HOUR)).toBe("4d");
+    expect(shortDuration(DAY)).toBe("1d");
+    expect(shortDuration(23 * HOUR + 59 * MINUTE)).toBe("23h");
+    expect(shortDuration(HOUR)).toBe("1h");
+    expect(shortDuration(59 * MINUTE)).toBe("59m");
   });
 });
 

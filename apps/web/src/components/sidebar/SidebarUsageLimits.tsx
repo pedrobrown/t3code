@@ -287,7 +287,7 @@ function UsageRows({
               className="grid items-center gap-1.5 tabular-nums"
               style={{
                 gridTemplateColumns: showTimes
-                  ? "1.25rem minmax(0,1fr) 2rem 2.75rem"
+                  ? "1.25rem minmax(0,1fr) 2rem 1.75rem"
                   : "1.25rem minmax(0,1fr) 2rem",
               }}
             >
@@ -483,7 +483,7 @@ function UsageCircle({
                       : "text-muted-foreground"
                   }
                 >
-                  {next ? shortDuration(next.at - now, true) : "–"}
+                  {next ? shortDuration(next.at - now) : "–"}
                 </span>
               </Fragment>
             );
