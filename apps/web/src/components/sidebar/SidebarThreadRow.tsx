@@ -1022,10 +1022,18 @@ export function InboxRowMark(props: {
         aria-hidden
         data-inbox-row-activity={props.activity}
         className={cn(
-          "size-2.5 shrink-0 rounded-full border border-sidebar-foreground/25",
-          props.activity === "working" && "border-t-sidebar-foreground/80 will-change-transform",
+          "size-2.5 shrink-0 text-sidebar-foreground",
+          props.activity === "working" && "will-change-transform",
         )}
-      />
+      >
+        {/* Drawn, not bordered: themes with square corners zero every border radius. */}
+        <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" className="block size-full">
+          <circle cx="5" cy="5" r="4.5" className="opacity-25" />
+          {props.activity === "working" ? (
+            <path d="M1.82 1.82A4.5 4.5 0 0 1 8.18 1.82" className="opacity-80" />
+          ) : null}
+        </svg>
+      </span>
     );
   }
   const dotClassName =
